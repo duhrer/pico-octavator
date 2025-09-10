@@ -92,8 +92,8 @@ int generate_status_byte (int msNibble, int lsNibble) {
 void transform_and_send_incoming_packet (uint8_t *incoming_packet) {
     uint8_t midi_data[3];
     memcpy(midi_data, incoming_packet + 1, 3);
-    
-    bool send_data = true;
+
+    tud_midi_stream_write(0, midi_data, 3);
 
     // Start with the message type
     int type = midi_data[0] >> 4;
@@ -104,35 +104,32 @@ void transform_and_send_incoming_packet (uint8_t *incoming_packet) {
     midi_data[0] = generate_status_byte(type, 0);
 
     switch (type) {
+      // Add additional octaves for all note messages
       case MIDI_CIN_NOTE_OFF:
       case MIDI_CIN_NOTE_ON:
       case MIDI_CIN_POLY_KEYPRESS:
       case MIDI_CIN_CHANNEL_PRESSURE:
-        // Pass through note and aftertouch messages without further modification.
-        break;
-      case MIDI_CIN_CONTROL_CHANGE:
-        // Invert the mod wheel
-        if (midi_data[1] == 1) {
-          midi_data[2] = 127 - midi_data[2];
+        // Send octave pairings for each note.
+        if (midi_data[1] >= 12) {
+          uint8_t lower_midi_data[3];
+          memcpy(lower_midi_data, midi_data, 3);
+          lower_midi_data[1] -= 12;
+          tud_midi_stream_write(0, lower_midi_data, 3);
+        }
+
+        if (midi_data[1] <= 115) {
+          uint8_t higher_midi_data[3];
+          memcpy(higher_midi_data, midi_data, 3);
+          higher_midi_data[1] += 12;
+          tud_midi_stream_write(0, higher_midi_data, 3);
+
         }
         break;
-      case MIDI_CIN_PITCH_BEND_CHANGE:
-        // Invert the pitch bend value
-        int raw_value = midi_data[2] << 7 | midi_data[1];
-        int inverted_value = 16383 - raw_value;
-        midi_data[1] = inverted_value & 0x7f;
-        midi_data[2] = (inverted_value >> 7) & 0x7f;
-
-        break;
-      // Strip all other message types such as sysex, clock, etc.
+      // Pass through all other messages unmodified.
       default:
-        send_data = false;
+        break;
     }
 
-
-    if (send_data) {
-      tud_midi_stream_write(0, midi_data, 3);
-    }
 }
 
 //--------------------------------------------------------------------+
